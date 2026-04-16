@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MapQuest Route Integrator</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link type="text/css" rel="stylesheet" href="https://api.mqcdn.com/sdk/mapquest-js/v1.3.2/mapquest.css"/>
+
+    <style>
+        :root {
+            --bg-color: #e5e7eb;
+            --card-bg: #ffffff;
+            --text-main: #1f2937;
+            --text-muted: #6b7280;
+            --border: #e5e7eb;
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --table-header: #f3f4f6;
+            --table-row-hover: #f9fafb;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
+        body { background-color: var(--bg-color); color: var(--text-main); padding: 40px 20px; display: flex; justify-content: center;}
+
+        .dashboard { max-width: 1300px; width: 100%; display: flex; flex-direction: column; gap: 20px; }
+
+        .card { background: var(--card-bg); border-radius: 12px; padding: 25px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
+        .card-title { font-size: 16px; font-weight: 600; color: var(--text-muted); margin-bottom: 15px; display: block; }
+
+        /* Form Controls */
+        .controls { display: grid; grid-template-columns: 1fr 1fr auto; gap: 20px; align-items: end; margin-bottom: 20px; }
+        .input-group { display: flex; flex-direction: column; gap: 8px; }
+        label { font-size: 14px; font-weight: 600; color: var(--text-main); }
+        input { padding: 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; background: #f9fafb; }
+        input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2); background: #fff; }
+        
+        button { background: var(--primary); color: white; border: none; padding: 0 25px; height: 45px; border-radius: 25px; font-weight: 600; font-size: 14px; cursor: pointer; transition: background 0.2s; }
+        button:hover { background: var(--primary-hover); }
+
+        /* Summary Cards */
+        .summary-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+        .summary-box { background: #f9fafb; border: 1px solid var(--border); border-radius: 8px; padding: 15px; }
+        .summary-label { font-size: 12px; color: var(--text-muted); margin-bottom: 5px; display: block; }
+        .summary-value { font-size: 20px; font-weight: 700; color: var(--text-main); }
+
+        /* Map */
+        #map { width: 100%; height: 350px; border-radius: 8px; border: 1px solid var(--border); z-index: 1; }
+
+        /* Tables Grid */
+        .tables-container { display: grid; grid-template-columns: 1fr 1fr; gap: 25px; }
+        .table-wrapper { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; }
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+        th, td { padding: 12px 16px; border-bottom: 1px solid var(--border); }
+        th { font-weight: 600; color: var(--text-main); background: var(--table-header); }
+        td:first-child { font-weight: 500; color: var(--text-muted); width: 40%; }
+        td:last-child { color: var(--text-main); word-break: break-all; }
+        tbody tr:hover { background: var(--table-row-hover); }
+        tbody tr:last-child td { border-bottom: none; }
+
+        #error-message { display: none; background: #fee2e2; color: #991b1b; padding: 15px; border-radius: 8px; font-weight: 500; margin-top: 15px; border: 1px solid #f87171; }
+
+        @media (max-width: 900px) {
+            .controls { grid-template-columns: 1fr; }
+            .summary-grid { grid-template-columns: 1fr; }
+            .tables-container { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="dashboard">
+        <div class="card">
+            <span class="card-title">Route Request Form</span>
+            <div class="controls">
+                <div class="input-group">
+                    <label for="startLocation">Starting Location</label>
+                    <input type="text" id="startLocation" placeholder="e.g., Tangub City">
+                </div>
+                <div class="input-group">
+                    <label for="destination">Destination</label>
+                    <input type="text" id="destination" placeholder="e.g., Ozamiz City">
+                </div>
+                <button onclick="processRoute()">Get Route</button>
+            </div>
+
+            <div id="error-message"></div>
+
+            <div class="summary-grid">
+                <div class="summary-box">
+                    <span class="summary-label">Distance</span>
+                    <span class="summary-value" id="val-distance">-- mi</span>
+                </div>
+                <div class="summary-box">
+                    <span class="summary-label">Estimated Time</span>
+                    <span class="summary-value" id="val-est-time">-- m</span>
+                </div>
+                <div class="summary-box">
+                    <span class="summary-label">Formatted Time</span>
+                    <span class="summary-value" id="val-fmt-time">00:00:00</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="padding: 15px;">
+            <div id="map"></div>
+        </div>
+
+        <div class="tables-container">
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr><th colspan="2">API Request Inputs (Table)</th></tr>
+                        <tr style="background: #fff; border-bottom: 2px solid #e5e7eb;">
+                            <th style="background: #fff; font-size: 12px; color: #9ca3af;">Input Field</th>
+                            <th style="background: #fff; font-size: 12px; color: #9ca3af;">Value</th>
+                        </tr>
+                    </thead>
+                    <tbody id="inputsTableBody">
+                        <tr><td colspan="2" style="text-align: center; color: #9ca3af;">Awaiting request...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr><th colspan="2">API Response Outputs (Table)</th></tr>
+                        <tr style="background: #fff; border-bottom: 2px solid #e5e7eb;">
+                            <th style="background: #fff; font-size: 12px; color: #9ca3af;">Output Field</th>
+                            <th style="background: #fff; font-size: 12px; color: #9ca3af;">Value</th>
+                        </tr>
+                    </thead>
+                    <tbody id="outputsTableBody">
+                        <tr><td colspan="2" style="text-align: center; color: #9ca3af;">Awaiting response...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://api.mqcdn.com/sdk/mapquest-js/v1.3.2/mapquest.js"></script>
+
+    <script>
+        // REPLACE THIS WITH YOUR MAPQUEST KEY
+        const apiKey = 'TmUGJ5ZrgsTkmqfARBMYk7QpCmdrMcUO'; 
+        
+        let map;
+        let directions;
+
+        window.onload = function() {
+            L.mapquest.key = apiKey;
+            map = L.mapquest.map('map', {
+                center: [8.0610, 123.7523], // Default centered near Tangub/Mindanao area
+                layers: L.mapquest.tileLayer('map'),
+                zoom: 9
+            });
+            directions = L.mapquest.directions();
+        };
+
+        function showError(msg) {
+            const err = document.getElementById('error-message');
+            err.style.display = 'block';
+            err.innerText = msg;
+        }
+
+        async function processRoute() {
+            document.getElementById('error-message').style.display = 'none';
+            
+            const start = document.getElementById('startLocation').value.trim();
+            const end = document.getElementById('destination').value.trim();
+
+            if (!start || !end) {
+                showError('Please provide both locations.');
+                return;
+            }
+
+            // Draw route on Map
+            directions.route({ locations: [start, end] });
+
+            // Construct API parameters matching your screenshot exactly
+            const endpoint = "https://www.mapquestapi.com/directions/v2/route";
+            const params = new URLSearchParams({
+                key: apiKey,
+                from: start,
+                to: end,
+                outFormat: 'json',
+                ambiguities: 'ignore',
+                routeType: 'fastest',
+                doReverseGeocode: 'false',
+                enhancedNarrative: 'false',
+                avoidTimedConditions: 'false'
+            });
+
+            const fullUrl = `${endpoint}?${params.toString()}`;
+
+            try {
+                const response = await fetch(fullUrl);
+                const data = await response.json(); 
+
+                if (data.info.statuscode === 0) {
+                    updateDashboard(start, end, fullUrl, data);
+                } else {
+                    showError('API Error: ' + (data.info.messages[0] || 'Failed to route.'));
+                }
+            } catch (error) {
+                showError('Network error connecting to MapQuest.');
+            }
+        }
+
+        function updateDashboard(start, end, fullUrl, data) {
+            const route = data.route;
+            const info = data.info;
+
+            // Update Summary Cards
+            document.getElementById('val-distance').innerText = route.distance.toFixed(3) + " mi";
+            document.getElementById('val-est-time').innerText = Math.round(route.time / 60) + "m";
+            document.getElementById('val-fmt-time').innerText = route.formattedTime;
+
+            // Generate Masked Key (e.g. DNEr...0pT8)
+            const maskedKey = apiKey.length > 8 ? apiKey.substring(0, 4) + "..." + apiKey.substring(apiKey.length - 4) : "HIDDEN";
+
+            // Populate Inputs Table
+            const inputsBody = document.getElementById('inputsTableBody');
+            inputsBody.innerHTML = `
+                <tr><td>endpoint</td><td>https://www.mapquestapi.com/directions/v2/route</td></tr>
+                <tr><td>key</td><td>${maskedKey}</td></tr>
+                <tr><td>from</td><td>${start}</td></tr>
+                <tr><td>to</td><td>${end}</td></tr>
+                <tr><td>outFormat</td><td>json</td></tr>
+                <tr><td>ambiguities</td><td>ignore</td></tr>
+                <tr><td>routeType</td><td>fastest</td></tr>
+                <tr><td>doReverseGeocode</td><td>false</td></tr>
+                <tr><td>enhancedNarrative</td><td>false</td></tr>
+                <tr><td>avoidTimedConditions</td><td>false</td></tr>
+                <tr><td>fullRequestUrl</td><td style="font-size:11px;">${fullUrl.replace(apiKey, maskedKey)}</td></tr>
+            `;
+
+            // Populate Outputs Table
+            const outputsBody = document.getElementById('outputsTableBody');
+            
+            // Checking if variables exist to prevent errors, defaulting to false/0 if not provided by mapquest
+            const hasHighway = route.hasHighway !== undefined ? route.hasHighway : false;
+            const hasTollRoad = route.hasTollRoad !== undefined ? route.hasTollRoad : false;
+            const hasBridge = route.hasBridge !== undefined ? route.hasBridge : false;
+            const hasTunnel = route.hasTunnel !== undefined ? route.hasTunnel : false;
+            const locCount = route.locations ? route.locations.length : 0;
+
+            outputsBody.innerHTML = `
+                <tr><td>info.statuscode</td><td>${info.statuscode}</td></tr>
+                <tr><td>info.messages</td><td>${info.messages.length > 0 ? info.messages.join(', ') : 'None'}</td></tr>
+                <tr><td>route.distance_miles</td><td>${route.distance.toFixed(3)}</td></tr>
+                <tr><td>route.formattedTime</td><td>${route.formattedTime}</td></tr>
+                <tr><td>route.time_seconds</td><td>${route.time}</td></tr>
+                <tr><td>route.realTime_seconds</td><td>${route.realTime}</td></tr>
+                <tr><td>route.routeType</td><td>${route.options ? route.options.routeType : '-'}</td></tr>
+                <tr><td>route.hasHighway</td><td>${hasHighway}</td></tr>
+                <tr><td>route.hasTollRoad</td><td>${hasTollRoad}</td></tr>
+                <tr><td>route.hasBridge</td><td>${hasBridge}</td></tr>
+                <tr><td>route.hasTunnel</td><td>${hasTunnel}</td></tr>
+                <tr><td>route.locations_count</td><td>${locCount}</td></tr>
+            `;
+        }
+    </script>
+</body>
+</html>
